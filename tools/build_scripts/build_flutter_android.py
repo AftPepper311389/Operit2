@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import tarfile
 import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -124,6 +125,43 @@ def verify_android_runtime_assets(apk_path: Path, abi: str) -> None:
         raise RuntimeError(
             f"Android APK is missing required runtime assets: {sorted(missing_assets)} ({apk_path})"
         )
+
+    rootfs_name = f"{prefix}{abi}/rootfs.tar.gz.bin"
+    checksum_name = f"{rootfs_name}.sha256"
+    with zipfile.ZipFile(apk_path) as archive:
+        expected_digest = archive.read(checksum_name).decode("ascii").split()[0].lower()
+        digest = hashlib.sha256()
+        with archive.open(rootfs_name) as source:
+            while chunk := source.read(1024 * 1024):
+                digest.update(chunk)
+        if digest.hexdigest() != expected_digest:
+            raise RuntimeError(f"Bundled Arch Linux ARM rootfs checksum mismatch: {apk_path}")
+
+        # Inspect the packaged rootfs as a stream so validation does not load the
+        # full compressed distribution into memory on the Windows build runner.
+        found = set()
+        with archive.open(rootfs_name) as source:
+            with tarfile.open(fileobj=source, mode="r|gz") as rootfs:
+                for member in rootfs:
+                    name = member.name.removeprefix("./").lstrip("/")
+                    if name in {
+                        "etc/gpt-linux-release",
+                        "usr/bin/pacman",
+                        "usr/bin/bash",
+                        "usr/bin/node",
+                    }:
+                        found.add(name)
+        required = {
+            "etc/gpt-linux-release",
+            "usr/bin/pacman",
+            "usr/bin/bash",
+            "usr/bin/node",
+        }
+        if found != required:
+            raise RuntimeError(
+                f"Bundled rootfs is not the expected Arch Linux ARM CLI image; "
+                f"missing={sorted(required - found)} ({apk_path})"
+            )
 
 
 # Verifies the sole signing certificate of the final APK and its embedded companion.

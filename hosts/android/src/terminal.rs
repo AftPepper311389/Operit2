@@ -1434,9 +1434,12 @@ fn androidProfileMounts(profile: &operit_host_api::TerminalProfile) -> HostResul
         return Ok(mounts);
     }
     let mut reserved = androidWorkspaceRoots()?;
-    reserved.extend(["/dev", "/proc", "/sys", "/storage", "/sdcard", "/data/local/tmp"].map(std::path::PathBuf::from));
+    reserved.extend([
+        "/dev", "/proc", "/sys", "/storage", "/sdcard", "/data",
+        "/system", "/vendor", "/product", "/apex", "/linkerconfig",
+    ].map(std::path::PathBuf::from));
     if profile.terminal == CHROOT_TERMINAL {
-        reserved.extend(["/system", "/apex", "/linkerconfig", "/data/adb", "/run/operit"].map(std::path::PathBuf::from));
+        reserved.extend(["/data/adb", "/run/operit"].map(std::path::PathBuf::from));
     }
     for mount in &mounts {
         let source = Path::new(&mount.source);

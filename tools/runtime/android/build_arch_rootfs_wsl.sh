@@ -63,9 +63,18 @@ nameserver 8.8.8.8
 EOF
 
 # Register AArch64 user-mode emulation for pacman and package install scripts.
-update-binfmts --enable qemu-aarch64 || true
 if [[ ! -x /usr/bin/qemu-aarch64-static ]]; then
     echo "qemu-aarch64-static is required to provision the AArch64 rootfs on x86_64 CI." >&2
+    exit 1
+fi
+binfmt_mounted=0
+if [[ ! -e /proc/sys/fs/binfmt_misc/status ]]; then
+    mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
+    binfmt_mounted=1
+fi
+update-binfmts --enable qemu-aarch64
+if [[ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]]; then
+    echo "AArch64 binfmt registration is not active." >&2
     exit 1
 fi
 install -m 0755 /usr/bin/qemu-aarch64-static "$root_dir/usr/bin/qemu-aarch64-static"
@@ -75,6 +84,9 @@ cleanup() {
     for target in "${mounted[@]}"; do
         umount -R "$target" 2>/dev/null || true
     done
+    if [[ "$binfmt_mounted" == "1" ]]; then
+        umount /proc/sys/fs/binfmt_misc 2>/dev/null || true
+    fi
 }
 trap cleanup EXIT
 for name in dev proc sys; do

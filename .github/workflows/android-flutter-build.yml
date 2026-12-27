@@ -177,11 +177,9 @@ jobs:
           keytool -list -keystore $keystore -storepass android -alias androiddebugkey
           if ($LASTEXITCODE -ne 0) { throw "Android debug signing keystore validation failed" }
 
-      - name: Install and validate Android native build tools
+      - name: Install Android SDK CMake and Ninja
         shell: pwsh
         run: |
-          choco install ninja --no-progress -y
-
           $sdkRoot = $env:ANDROID_SDK_ROOT
           if ([string]::IsNullOrWhiteSpace($sdkRoot)) {
             $sdkRoot = $env:ANDROID_HOME
@@ -189,12 +187,47 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($sdkRoot)) {
             $sdkRoot = "C:\Android\android-sdk"
           }
-          if (-not (Test-Path -LiteralPath $sdkRoot)) {
-            throw "Android SDK directory does not exist: $sdkRoot"
+          $sdkManager = Join-Path $sdkRoot "cmdline-tools/latest/bin/sdkmanager.bat"
+          if (-not (Test-Path -LiteralPath $sdkManager)) {
+            $sdkManager = Join-Path $sdkRoot "tools/bin/sdkmanager.bat"
+          }
+          if (-not (Test-Path -LiteralPath $sdkManager)) {
+            throw "Android sdkmanager.bat not found under SDK root: $sdkRoot"
           }
 
-          $cmakeCandidates = Get-ChildItem -LiteralPath (Join-Path $sdkRoot "cmake") -Directory -ErrorAction Stop |
-            Sort-Object { [version]($_.Name -replace '-.*
+          & $sdkManager --install "cmake;3.22.1" "ndk;28.2.13676358"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Android SDK failed to install the pinned CMake/NDK packages"
+          }
+
+          $cmake = Join-Path $sdkRoot "cmake/3.22.1/bin/cmake.exe"
+          $ndkRoot = Join-Path $sdkRoot "ndk/28.2.13676358"
+          $toolchain = Join-Path $ndkRoot "build/cmake/android.toolchain.cmake"
+          $clang = Join-Path $ndkRoot "toolchains/llvm/prebuilt/windows-x86_64/bin/clang.exe"
+          foreach ($requiredPath in @($cmake, $toolchain, $clang)) {
+            if (-not (Test-Path -LiteralPath $requiredPath)) {
+              throw "Required Android native build tool is missing: $requiredPath"
+            }
+          }
+
+          & $cmake --version
+          if ($LASTEXITCODE -ne 0) {
+            throw "Pinned Android SDK CMake failed to execute: $cmake"
+          }
+
+          choco install ninja --no-progress -y
+          $ninja = (Get-Command ninja.exe -ErrorAction Stop).Source
+          & $ninja --version
+          if ($LASTEXITCODE -ne 0) {
+            throw "Ninja executable validation failed: $ninja"
+          }
+
+          "CMAKE=$cmake" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CMAKE_MAKE_PROGRAM=$ninja" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "ANDROID_NDK_HOME=$ndkRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Split-Path -Parent $cmake | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          Split-Path -Parent $ninja | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
       - name: Build and package Android app
         shell: pwsh
         run: |

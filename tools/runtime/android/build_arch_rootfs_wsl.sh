@@ -65,7 +65,7 @@ install -m 0755 /usr/bin/qemu-aarch64-static "$root_dir/usr/bin/qemu-aarch64-sta
 mounted=()
 cleanup() {
     for target in "${mounted[@]}"; do
-        umount "$target" 2>/dev/null || true
+        umount -R "$target" 2>/dev/null || true
     done
 }
 trap cleanup EXIT
@@ -85,7 +85,7 @@ chroot "$root_dir" /usr/bin/pacman -Syu --noconfirm --needed \
 # The terminal is a PRoot userspace, not a bootable systemd image.
 chroot "$root_dir" /usr/bin/corepack enable
 chroot "$root_dir" /usr/bin/corepack prepare pnpm@12.23.0 --activate
-chroot "$root_dir" /usr/bin/node --version | grep -Eq '^v24\\.'
+chroot "$root_dir" /usr/bin/node --version | grep -Eq '^v24\.'
 chroot "$root_dir" /usr/bin/pnpm --version | grep -Fx '12.23.0'
 
 mkdir -p \

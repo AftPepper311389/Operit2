@@ -136,8 +136,6 @@ fun selectedOperitRustTargets(targets: List<OperitRustTarget>): List<OperitRustT
 
 val operitRustTargets = listOf(
     OperitRustTarget("android-arm64", "arm64-v8a", "aarch64-linux-android", "AARCH64_LINUX_ANDROID", "aarch64"),
-    OperitRustTarget("android-x64", "x86_64", "x86_64-linux-android", "X86_64_LINUX_ANDROID", "x86_64"),
-    OperitRustTarget("android-arm", "armeabi-v7a", "armv7-linux-androideabi", "ARMV7_LINUX_ANDROIDEABI", "arm"),
 )
 val selectedOperitRustTargets = selectedOperitRustTargets(operitRustTargets)
 val operitRuntime = providers.gradleProperty("operitRuntime").getOrElse("app")
@@ -174,7 +172,7 @@ android {
 
     defaultConfig {
         applicationId = if (operitExternalRuntime) "app.operit.module" else "app.operit"
-        manifestPlaceholders["operitAppLabel"] = if (operitExternalRuntime) "Operit2 (Module)" else "Operit2"
+        manifestPlaceholders["operitAppLabel"] = if (operitExternalRuntime) "GPT Linux Module" else "GPT"
         manifestPlaceholders["operitShortcuts"] = if (operitExternalRuntime) "@xml/module_shortcuts" else "@xml/shortcuts"
         manifestPlaceholders["operitAccessibilityPackage"] = "app.operit.accessibility"
         buildConfigField("String", "OPERIT_ACCESSIBILITY_PACKAGE", "\"app.operit.accessibility\"")
@@ -218,7 +216,7 @@ android {
         debug {
             if (!operitExternalRuntime) {
                 applicationIdSuffix = ".debug"
-                manifestPlaceholders["operitAppLabel"] = "Operit2 Debug"
+                manifestPlaceholders["operitAppLabel"] = "GPT DEV"
                 manifestPlaceholders["operitShortcuts"] = "@xml/debug_shortcuts"
             }
         }

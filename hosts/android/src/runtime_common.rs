@@ -54,7 +54,7 @@ pub(crate) fn buildAndroidProotCommandWithRootfs(executable: &str, cwd: Option<&
     let tmpDir = requiredAndroidRuntimePath("OPERIT_ANDROID_RUNTIME_TMP")?;
     let proot = requiredAndroidRuntimePath("OPERIT_ANDROID_PROOT")?;
     let loader = requiredAndroidRuntimePath("OPERIT_ANDROID_LOADER")?;
-    let workingDir = androidProotWorkingDir(cwd)?;
+    let workingDir = androidProotWorkingDir(cwd, &internalRoot, &runtimeRoot, &workspaceRoot)?;
 
     if !proot.is_file() {
         return Err(HostError::new(format!(
@@ -75,10 +75,12 @@ pub(crate) fn buildAndroidProotCommandWithRootfs(executable: &str, cwd: Option<&
         )));
     }
 
-    ensureRootfsAbsolutePath(&rootfsDir, &internalRoot)?;
-    ensureRootfsAbsolutePath(&rootfsDir, &runtimeRoot)?;
-    ensureRootfsAbsolutePath(&rootfsDir, &workspaceRoot)?;
-    ensureRootfsAbsolutePath(&rootfsDir, Path::new("/data/local/tmp"))?;
+    // Expose only the app's dedicated runtime and workspace subtrees, under
+    // guest-native paths. Never reveal Android's /data/user/... host paths.
+    let guestRuntimeRoot = Path::new("/run/gpt/runtime");
+    let guestWorkspaceRoot = Path::new("/workspace");
+    ensureRootfsAbsolutePath(rootfsDir, guestRuntimeRoot)?;
+    ensureRootfsAbsolutePath(rootfsDir, guestWorkspaceRoot)?;
     let endpoint = documentEndpoint(cwd)?;
     if endpoint.is_none() { ensureRootfsAbsolutePath(rootfsDir, &workingDir)?; }
     for mount in mounts {
@@ -113,9 +115,8 @@ pub(crate) fn buildAndroidProotCommandWithRootfs(executable: &str, cwd: Option<&
     // Deliberately do not bind Android shared storage or host temporary directories.
     // /sdcard and /storage remain empty guest mount points until an explicit,
     // user-authorized SAF mount is supplied through the profile mount list.
-    command.arg("-b").arg(bindSamePath(&internalRoot));
-    command.arg("-b").arg(bindSamePath(&runtimeRoot));
-    command.arg("-b").arg(bindSamePath(&workspaceRoot));
+    command.arg("-b").arg(format!("{}:{}", runtimeRoot.display(), guestRuntimeRoot.display()));
+    command.arg("-b").arg(format!("{}:{}", workspaceRoot.display(), guestWorkspaceRoot.display()));
     for mount in mounts {
         command.arg("-b").arg(format!("{}:{}!", mount.source, mount.target));
     }
@@ -168,7 +169,12 @@ mod document_bridge_tests {
 }
 
 #[allow(non_snake_case)]
-fn androidProotWorkingDir(cwd: Option<&str>) -> HostResult<PathBuf> {
+fn androidProotWorkingDir(
+    cwd: Option<&str>,
+    internalRoot: &Path,
+    runtimeRoot: &Path,
+    workspaceRoot: &Path,
+) -> HostResult<PathBuf> {
     let Some(value) = cwd else {
         return Ok(PathBuf::from("/root"));
     };
@@ -183,7 +189,25 @@ fn androidProotWorkingDir(cwd: Option<&str>) -> HostResult<PathBuf> {
             "Android managed runtime cwd must be absolute: {trimmed}"
         )));
     }
-    Ok(PathBuf::from(trimmed))
+    let hostPath = Path::new(trimmed);
+    for (hostRoot, guestRoot) in [
+        (workspaceRoot, Path::new("/workspace")),
+        (runtimeRoot, Path::new("/run/gpt/runtime")),
+    ] {
+        if let Ok(relative) = hostPath.strip_prefix(hostRoot) {
+            return Ok(guestRoot.join(relative));
+        }
+    }
+    if hostPath.starts_with(internalRoot)
+        || ["/data", "/system", "/vendor", "/product", "/apex", "/storage", "/sdcard"]
+            .iter()
+            .any(|root| hostPath.starts_with(root))
+    {
+        return Err(HostError::new(
+            "Android host filesystem paths are not valid guest working directories",
+        ));
+    }
+    Ok(hostPath.to_path_buf())
 }
 
 #[allow(non_snake_case)]

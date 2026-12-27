@@ -177,6 +177,18 @@ jobs:
           keytool -list -keystore $keystore -storepass android -alias androiddebugkey
           if ($LASTEXITCODE -ne 0) { throw "Android debug signing keystore validation failed" }
 
+      - name: Install and validate Ninja for Android native builds
+        shell: pwsh
+        run: |
+          choco install ninja --no-progress -y
+          $ninja = (Get-Command ninja.exe -ErrorAction Stop).Source
+          & $ninja --version
+          if ($LASTEXITCODE -ne 0) {
+            throw "Ninja executable validation failed"
+          }
+          "CMAKE_MAKE_PROGRAM=$ninja" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Split-Path -Parent $ninja | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
       - name: Build and package Android app
         shell: pwsh
         run: |

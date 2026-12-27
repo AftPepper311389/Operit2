@@ -56,10 +56,13 @@ gpg --batch --verify "$signature" "$archive"
 rm -rf "$root_dir"
 mkdir -p "$root_dir"
 bsdtar -xpf "$archive" -C "$root_dir"
+# The extracted rootfs is now the authoritative copy. Drop the large upstream
+# archive and detached signature before pacman downloads and unpacks packages.
+rm -f "$archive" "$signature"
 
-# Pacman 7's download filesystem sandbox requires Landlock, which may be
-# be unavailable in the Android/CI host kernel used for this chroot bootstrap.
-# Disable only Landlock filesystem restrictions; retain syscall sandboxing.
+# Pacman 7's download filesystem sandbox requires Landlock and seccomp
+# restrictions that may be unavailable in the QEMU/chroot bootstrap environment.
+# Disable these two unsupported sandbox backends only for this rootfs build.
 if ! grep -q '^\[options\]$' "$root_dir/etc/pacman.conf"; then
     echo "Arch rootfs pacman.conf is missing its [options] section." >&2
     exit 1

@@ -151,18 +151,12 @@ android {
     sourceSets.getByName("main").aidl.srcDir("../../../../../tools/apps/builtin/android-accessibility/contract/src/main/aidl")
     sourceSets.getByName("main").aidl.srcDir("../../../../../tools/apps/builtin/android-ui-server/contract/src/main/aidl")
 
-    signingConfigs {
-        create("release") {
-            // Use the standard Android APK signature schemes requested for GPT releases.
-            // A release keystore is still required to produce a distributable signed APK.
-            enableV1Signing = true
-            enableV2Signing = true
-            enableV3Signing = true
-            storeFile = localProperties.getProperty("RELEASE_STORE_FILE")?.let { file(it) }
-            storePassword = localProperties.getProperty("RELEASE_STORE_PASSWORD")
-            keyAlias = localProperties.getProperty("RELEASE_KEY_ALIAS")
-            keyPassword = localProperties.getProperty("RELEASE_KEY_PASSWORD")
-        }
+    // Reuse Android Gradle Plugin's machine-local default debug keystore.
+    // This avoids embedding or committing any private signing material.
+    signingConfigs.getByName("debug").apply {
+        enableV1Signing = true
+        enableV2Signing = true
+        enableV3Signing = true
     }
 
     compileOptions {
@@ -226,7 +220,9 @@ android {
         }
 
         release {
-            signingConfig = signingConfigs.getByName("release")
+            // Temporary/test distribution: signed with this build machine's default Android debug certificate.
+            // Not suitable for Play Store publication or stable updates across build machines.
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles("proguard-rules.pro")
             if (operitExternalRuntime) {
                 proguardFiles(operitModuleAndroid.file("proguard-rules.pro"))

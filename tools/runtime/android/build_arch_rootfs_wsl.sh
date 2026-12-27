@@ -96,6 +96,11 @@ fi
 install -m 0755 /usr/bin/qemu-aarch64-static "$root_dir/usr/bin/qemu-aarch64-static"
 
 mounted=()
+# pacman resolves cachedir space against the chroot root mount. A plain chroot
+# does not make root_dir a mountpoint, so bind-mount it onto itself first,
+# matching arch-chroot behavior before entering the guest.
+mount --bind "$root_dir" "$root_dir"
+mounted+=("$root_dir")
 cleanup() {
     for target in "${mounted[@]}"; do
         umount -R "$target" 2>/dev/null || true

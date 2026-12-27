@@ -12,7 +12,10 @@ downloads_dir="$cache_dir/downloads"
 work_dir="$cache_dir/work"
 root_dir="$work_dir/rootfs"
 archive_name="ArchLinuxARM-aarch64-latest.tar.gz"
-base_url="https://os.archlinuxarm.org/os"
+# Arch Linux ARM's official generic AArch64 install page currently publishes
+# this endpoint as HTTP. The downloaded archive is authenticated below using
+# the pinned upstream OpenPGP signing-key fingerprint.
+base_url="http://os.archlinuxarm.org/os"
 signing_key="68B3537F39A313B3E574D06777193F152BDBE6A6"
 
 require_command() {

@@ -396,18 +396,13 @@ impl TerminalHost for AndroidTerminalHost {
         profile: &operit_host_api::TerminalProfile,
     ) -> HostResult<Arc<dyn TerminalHost>> {
         requireAndroidTerminal(&profile.terminal, &profile.terminalType)?;
-        if profile.terminal == TERMUX_TERMINAL {
-            if self.termuxLauncher.is_none() {
-                return Err(HostError::new("Termux requires an Android app owner"));
-            }
-            match profile.options.get("directoryMode").map(String::as_str) {
-                Some("home" | "workspace") if profile.options.len() == 1 => {}
-                _ => return Err(HostError::new("Termux directory mode must be home or workspace")),
-            }
-        } else {
-            if profile.terminal != ANDROID_SYSTEM_TERMINAL { androidProfileRootfs(profile)?; }
-            androidProfileMounts(profile)?;
+        if profile.terminal != PROOT_TERMINAL || profile.terminalType != PRIMARY_TERMINAL_TYPE {
+            return Err(HostError::new(
+                "GPT Android supports only the unprivileged Arch Linux ARM64 PRoot terminal",
+            ));
         }
+        androidProfileRootfs(profile)?;
+        androidProfileMounts(profile)?;
         Ok(Arc::new(Self {
             state: Arc::default(),
             profile: Some(profile.clone()),
@@ -1437,6 +1432,7 @@ fn androidProfileMounts(profile: &operit_host_api::TerminalProfile) -> HostResul
     reserved.extend([
         "/dev", "/proc", "/sys", "/storage", "/sdcard", "/data",
         "/system", "/vendor", "/product", "/apex", "/linkerconfig",
+        "/workspace", "/run/gpt/runtime",
     ].map(std::path::PathBuf::from));
     if profile.terminal == CHROOT_TERMINAL {
         reserved.extend(["/data/adb", "/run/operit"].map(std::path::PathBuf::from));

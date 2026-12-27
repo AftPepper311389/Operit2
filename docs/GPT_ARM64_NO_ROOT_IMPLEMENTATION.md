@@ -20,7 +20,7 @@ A no-root APK cannot replace the Android boot kernel. The Arch guest shares the 
 ## Current implementation status
 
 - [x] Create isolated development branch `gpt-arm64-no-root`.
-- [x] Change Android launcher label to GPT (debug label: GPT DEV).
+- [x] Change Android launcher label and Flutter runtime identity to GPT (debug label: GPT DEV).
 - [x] Restrict Gradle's supported Android Rust/NDK target list to `arm64-v8a`.
 - [x] Enable APK signing schemes v1, v2, and v3 in the Release signing configuration.
 - [ ] Replace Android Alpine bootstrap artifact with a reproducible Arch Linux ARM AArch64 bootstrap.

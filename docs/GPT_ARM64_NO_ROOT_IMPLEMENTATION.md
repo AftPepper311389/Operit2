@@ -1,0 +1,40 @@
+# GPT ARM64 No-Root Android Variant
+
+This branch starts the GPT-branded, ARM64-only Android APK variant.
+
+## Non-negotiable runtime contract
+
+- Deliverable is an installable Android APK, ABI `arm64-v8a` only.
+- The application runs as an ordinary Android application UID; no root grant is requested or assumed.
+- The guest is an Arch Linux ARM userspace (AArch64), CLI only, stored persistently in app-private storage.
+- The guest must not bind-mount Android system paths (`/system`, `/data`, `/vendor`, `/product`, etc.).
+- `/sdcard` is absent from the guest namespace by default. Only an explicit distribution-settings opt-in may expose a user-selected Storage Access Framework tree. Do not use broad storage permissions as a substitute.
+- Kernel information must come from the real Android host kernel (for example, `uname -r` from the host kernel interface). Never rewrite uname output or report a guest kernel as the running kernel.
+- No RootFS reset on terminal exit, app backgrounding, or device reboot.
+- Remove application self-update polling, automatic APK download, and automatic APK installation. This does not disable ordinary user-initiated Android package installation.
+
+## Kernel limitation (方案 A)
+
+A no-root APK cannot replace the Android boot kernel. The Arch guest shares the Android host kernel. If the device reports Linux 5.x, the app must report Linux 5.x. Installing a 7.x kernel package inside the guest only stores kernel files and does not make that kernel run.
+
+## Current implementation status
+
+- [x] Create isolated development branch `gpt-arm64-no-root`.
+- [x] Change Android launcher label to GPT (debug label: GPT DEV).
+- [x] Restrict Gradle's supported Android Rust/NDK target list to `arm64-v8a`.
+- [ ] Replace Android Alpine bootstrap artifact with a reproducible Arch Linux ARM AArch64 bootstrap.
+- [ ] Audit PRoot launch arguments and remove all implicit Android filesystem binds.
+- [ ] Implement explicit opt-in SAF mount for `/sdcard`; default disabled.
+- [ ] Verify RootFS persistence across app process death and device reboot.
+- [ ] Audit and remove all automatic app-update checks/download/install paths.
+- [ ] Implement GPT branding assets and configurable PNG/video/GIF background, blur, opacity, color, and rounded UI settings.
+- [ ] Add truthful host-kernel display and tests.
+- [ ] Build, install, and test signed `arm64-v8a` release APK.
+
+## Build target
+
+Use Flutter's Android build with only `--target-platform android-arm64`. The release artifact must be an `.apk` and must contain only `lib/arm64-v8a` native libraries. Verify with Android build tools (`aapt dump badging`, `apkanalyzer`, and `unzip -l`) before publishing.
+
+## Important implementation note
+
+PRoot is a userspace compatibility mechanism for running a separate root filesystem without Android root privileges; it is not a replacement Linux kernel or a virtual machine. The host kernel remains authoritative. The project must not describe PRoot as booting an independent kernel.

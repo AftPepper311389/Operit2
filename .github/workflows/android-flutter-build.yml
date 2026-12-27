@@ -164,6 +164,19 @@ jobs:
           }
           & $tsc --version
 
+      - name: Create ephemeral Android debug signing keystore
+        shell: pwsh
+        run: |
+          $androidHome = Join-Path $env:USERPROFILE ".android"
+          New-Item -ItemType Directory -Force -Path $androidHome | Out-Null
+          $keystore = Join-Path $androidHome "debug.keystore"
+          if (-not (Test-Path -LiteralPath $keystore)) {
+            keytool -genkeypair -v -keystore $keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            if ($LASTEXITCODE -ne 0) { throw "Failed to create Android debug signing keystore" }
+          }
+          keytool -list -keystore $keystore -storepass android -alias androiddebugkey
+          if ($LASTEXITCODE -ne 0) { throw "Android debug signing keystore validation failed" }
+
       - name: Build and package Android app
         shell: pwsh
         run: |

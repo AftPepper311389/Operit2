@@ -75,8 +75,6 @@ pub(crate) fn buildAndroidProotCommandWithRootfs(executable: &str, cwd: Option<&
         )));
     }
 
-    #[cfg(target_os = "android")]
-    repairAndroidMountPlaceholders(rootfsDir)?;
     ensureRootfsAbsolutePath(&rootfsDir, &internalRoot)?;
     ensureRootfsAbsolutePath(&rootfsDir, &runtimeRoot)?;
     ensureRootfsAbsolutePath(&rootfsDir, &workspaceRoot)?;
@@ -112,9 +110,9 @@ pub(crate) fn buildAndroidProotCommandWithRootfs(executable: &str, cwd: Option<&
     command.arg("-b").arg("/dev");
     command.arg("-b").arg("/sys");
     command.arg("-b").arg("/dev/pts");
-    command.arg("-b").arg("/sdcard");
-    command.arg("-b").arg("/storage");
-    command.arg("-b").arg("/data/local/tmp:/data/local/tmp");
+    // Deliberately do not bind Android shared storage or host temporary directories.
+    // /sdcard and /storage remain empty guest mount points until an explicit,
+    // user-authorized SAF mount is supplied through the profile mount list.
     command.arg("-b").arg(bindSamePath(&internalRoot));
     command.arg("-b").arg(bindSamePath(&runtimeRoot));
     command.arg("-b").arg(bindSamePath(&workspaceRoot));

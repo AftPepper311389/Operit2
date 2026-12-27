@@ -219,12 +219,13 @@ source policy.
 
 ### Terminal Node.js versions
 
-Android, iOS/ARM64, OpenHarmony, and Web runtime builders target Node.js 24 from
-Alpine v3.23 and reject an installed APK database with another Node major.
-Their generated rootfs/initramfs artifacts must be rebuilt; CI `setup-node`
-only selects the build host's Node. Desktop terminals use the user's system
-shell and Node installation, not an app-bundled Node runtime. Use Node.js 24
-on those hosts; CI configuration alone cannot upgrade an end user's machine.
+Android now bundles an Arch Linux ARM AArch64 userspace with Node.js 24 LTS
+from `nodejs-lts-krypton`; iOS/ARM64, OpenHarmony, and Web runtime builders
+continue to use Node.js 24 from Alpine v3.23. Their generated rootfs/initramfs
+artifacts must be rebuilt; CI `setup-node` only selects the build host's Node.
+Desktop terminals use the user's system shell and Node installation, not an
+app-bundled Node runtime. Use Node.js 24 on those hosts; CI configuration alone
+cannot upgrade an end user's machine.
 
 ## iOS Runtime Source Pins
 
@@ -676,8 +677,10 @@ provide implicitly:
    ```
 
 4. **Android runtime (rootfs) artifacts**. `liboperit_busybox.so`, `liboperit_proot.so`,
-   and `rootfs.tar.gz.bin` are produced on CI by `tools/runtime/android/build_alpine_rootfs_wsl.sh`
-   and require WSL. Without them the Gradle check
+   and `rootfs.tar.gz.bin` are produced by the Android runtime workflow. The
+   rootfs is Arch Linux ARM AArch64 and is built by
+   `tools/runtime/android/build_arch_rootfs_wsl.sh` using QEMU/binfmt on the
+   Linux runner. Without these generated assets the Gradle check
    (`requiredOperitAndroidRuntimeLibraries`) fails.
 
 5. **bindgen libclang**. The Rust bridge build runs bindgen for

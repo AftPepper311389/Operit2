@@ -10,7 +10,6 @@ import '../../core/bridge/ProxyCoreRuntimeBridge.dart';
 import '../../core/host/ComposeWebViewControllerBridge.dart';
 import '../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../core/runtime/RuntimeBootstrapManager.dart';
-import '../../core/update/AppUpdateController.dart';
 import '../../data/preferences/UserPreferencesManager.dart';
 import 'package:operit2/l10n/AppLocalization.dart';
 import '../features/packages/screens/ToolPkgComposeDslWebView.dart';
@@ -41,7 +40,6 @@ class _OperitAppState extends State<OperitApp> {
   @override
   void initState() {
     super.initState();
-    unawaited(AppUpdateController.instance.checkAtStartup());
     _lastRuntimeConfigured = _runtimeManager.runtimeConfigured;
     _lastActiveIdentityId = _runtimeManager.activeIdentity.id;
     _runtimeManager.addListener(_handleRuntimeBootstrapChanged);

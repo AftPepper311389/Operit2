@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import tarfile
 import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -125,6 +126,43 @@ def verify_android_runtime_assets(apk_path: Path, abi: str) -> None:
             f"Android APK is missing required runtime assets: {sorted(missing_assets)} ({apk_path})"
         )
 
+    rootfs_name = f"{prefix}{abi}/rootfs.tar.gz.bin"
+    checksum_name = f"{rootfs_name}.sha256"
+    with zipfile.ZipFile(apk_path) as archive:
+        expected_digest = archive.read(checksum_name).decode("ascii").split()[0].lower()
+        digest = hashlib.sha256()
+        with archive.open(rootfs_name) as source:
+            while chunk := source.read(1024 * 1024):
+                digest.update(chunk)
+        if digest.hexdigest() != expected_digest:
+            raise RuntimeError(f"Bundled Arch Linux ARM rootfs checksum mismatch: {apk_path}")
+
+        # Inspect the packaged rootfs as a stream so validation does not load the
+        # full compressed distribution into memory on the Windows build runner.
+        found = set()
+        with archive.open(rootfs_name) as source:
+            with tarfile.open(fileobj=source, mode="r|gz") as rootfs:
+                for member in rootfs:
+                    name = member.name.removeprefix("./").lstrip("/")
+                    if name in {
+                        "etc/gpt-linux-release",
+                        "usr/bin/pacman",
+                        "usr/bin/bash",
+                        "usr/bin/node",
+                    }:
+                        found.add(name)
+        required = {
+            "etc/gpt-linux-release",
+            "usr/bin/pacman",
+            "usr/bin/bash",
+            "usr/bin/node",
+        }
+        if found != required:
+            raise RuntimeError(
+                f"Bundled rootfs is not the expected Arch Linux ARM CLI image; "
+                f"missing={sorted(required - found)} ({apk_path})"
+            )
+
 
 # Verifies the sole signing certificate of the final APK and its embedded companion.
 def verify_android_release_signatures(apk_path: Path, expected_signer: str) -> None:
@@ -155,6 +193,95 @@ def verify_android_release_signatures(apk_path: Path, expected_signer: str) -> N
             )
             if certificates != [expected_signer]:
                 raise RuntimeError(f"Android APK signing certificate does not match the configured release key: {apk.name}")
+
+
+# Rejects APKs that contain native libraries for any ABI other than ARM64.
+def verify_android_native_abis(apk_path: Path) -> None:
+    with zipfile.ZipFile(apk_path) as archive:
+        native_abis = {
+            entry.filename.split("/")[1]
+            for entry in archive.infolist()
+            if not entry.is_dir()
+            and entry.filename.startswith("lib/")
+            and len(entry.filename.split("/")) == 3
+            and entry.filename.endswith(".so")
+        }
+    if native_abis != {"arm64-v8a"}:
+        raise RuntimeError(
+            f"Android APK must contain only arm64-v8a native libraries: {sorted(native_abis)} ({apk_path})"
+        )
+
+
+# Re-signs CI/test builds explicitly so all required APK signature schemes are present.
+def sign_android_debug_apk(apk_path: Path) -> None:
+    sdk = read_properties(ANDROID_LOCAL_PROPERTIES).get("sdk.dir")
+    if not sdk:
+        raise RuntimeError("Android SDK path is required to sign the CI APK")
+    tool = "apksigner.bat" if os.name == "nt" else "apksigner"
+    signers = sorted(
+        Path(sdk).glob(f"build-tools/*/{tool}"),
+        key=lambda path: tuple(map(int, re.findall(r"\\d+", path.parent.name))),
+    )
+    if not signers:
+        raise RuntimeError(f"Android SDK Build Tools with {tool} not found in {sdk}")
+
+    keystore = Path.home() / ".android" / "debug.keystore"
+    if not keystore.is_file():
+        raise RuntimeError(f"CI debug keystore not found: {keystore}")
+
+    # Keep the temporary output beside the original APK so replacement stays on one volume (Windows CI).
+    with TemporaryDirectory(prefix="operit-apk-resign-", dir=apk_path.parent) as directory:
+        signed_apk = Path(directory) / apk_path.name
+        result = subprocess.run(
+            [
+                str(signers[-1]), "sign",
+                "--ks", str(keystore),
+                "--ks-key-alias", "androiddebugkey",
+                "--ks-pass", "pass:android",
+                "--key-pass", "pass:android",
+                "--v1-signing-enabled", "true",
+                "--v2-signing-enabled", "true",
+                "--v3-signing-enabled", "true",
+                "--out", str(signed_apk),
+                str(apk_path),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode:
+            raise RuntimeError(f"Failed to apply v1/v2/v3 CI APK signatures: {result.stderr.strip()}")
+        if not signed_apk.is_file() or signed_apk.stat().st_size == 0:
+            raise RuntimeError("apksigner did not produce a signed APK")
+        signed_apk.replace(apk_path)
+
+
+# Verifies all three requested Android APK signature schemes.
+def verify_android_signature_schemes(apk_path: Path) -> None:
+    sdk = read_properties(ANDROID_LOCAL_PROPERTIES).get("sdk.dir")
+    if not sdk:
+        raise RuntimeError("Android SDK path is required to verify APK signatures")
+    tool = "apksigner.bat" if os.name == "nt" else "apksigner"
+    signers = sorted(
+        Path(sdk).glob(f"build-tools/*/{tool}"),
+        key=lambda path: tuple(map(int, re.findall(r"\d+", path.parent.name))),
+    )
+    if not signers:
+        raise RuntimeError(f"Android SDK Build Tools with {tool} not found in {sdk}")
+    result = subprocess.run(
+        [str(signers[-1]), "verify", "--verbose", str(apk_path)],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode:
+        raise RuntimeError(f"Invalid Android APK signature: {result.stderr.strip()}")
+    required = (
+        "Verified using v1 scheme (JAR signing): true",
+        "Verified using v2 scheme (APK Signature Scheme v2): true",
+        "Verified using v3 scheme (APK Signature Scheme v3): true",
+    )
+    missing = [line for line in required if line not in result.stdout]
+    if missing:
+        raise RuntimeError(f"APK is not signed with all required schemes: {missing}")
 
 
 # Publishes the APK with the shared full release version in its filename.
@@ -205,8 +332,12 @@ def main() -> int:
 
     apk_dir = FLUTTER_APP_DIR / "build" / "app" / "outputs" / "flutter-apk"
     apk_path = apk_dir / "app-arm64-v8a-release.apk"
+    if args.skip_signing:
+        sign_android_debug_apk(apk_path)
     verify_android_runtime_assets(apk_path, "arm64-v8a")
+    verify_android_native_abis(apk_path)
     verify_apk(apk_path)
+    verify_android_signature_schemes(apk_path)
     if expected_signer is not None:
         verify_android_release_signatures(apk_path, expected_signer)
     publish_android_apk(apk_path, args.dist_dir)

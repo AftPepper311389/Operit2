@@ -54,7 +54,7 @@ pub(crate) fn buildAndroidProotCommandWithRootfs(executable: &str, cwd: Option<&
     let tmpDir = requiredAndroidRuntimePath("OPERIT_ANDROID_RUNTIME_TMP")?;
     let proot = requiredAndroidRuntimePath("OPERIT_ANDROID_PROOT")?;
     let loader = requiredAndroidRuntimePath("OPERIT_ANDROID_LOADER")?;
-    let workingDir = androidProotWorkingDir(cwd)?;
+    let workingDir = androidProotWorkingDir(cwd, &internalRoot, &runtimeRoot, &workspaceRoot)?;
 
     if !proot.is_file() {
         return Err(HostError::new(format!(
@@ -75,12 +75,12 @@ pub(crate) fn buildAndroidProotCommandWithRootfs(executable: &str, cwd: Option<&
         )));
     }
 
-    #[cfg(target_os = "android")]
-    repairAndroidMountPlaceholders(rootfsDir)?;
-    ensureRootfsAbsolutePath(&rootfsDir, &internalRoot)?;
-    ensureRootfsAbsolutePath(&rootfsDir, &runtimeRoot)?;
-    ensureRootfsAbsolutePath(&rootfsDir, &workspaceRoot)?;
-    ensureRootfsAbsolutePath(&rootfsDir, Path::new("/data/local/tmp"))?;
+    // Expose only the app's dedicated runtime and workspace subtrees, under
+    // guest-native paths. Never reveal Android's /data/user/... host paths.
+    let guestRuntimeRoot = Path::new("/run/gpt/runtime");
+    let guestWorkspaceRoot = Path::new("/workspace");
+    ensureRootfsAbsolutePath(rootfsDir, guestRuntimeRoot)?;
+    ensureRootfsAbsolutePath(rootfsDir, guestWorkspaceRoot)?;
     let endpoint = documentEndpoint(cwd)?;
     if endpoint.is_none() { ensureRootfsAbsolutePath(rootfsDir, &workingDir)?; }
     for mount in mounts {
@@ -112,12 +112,11 @@ pub(crate) fn buildAndroidProotCommandWithRootfs(executable: &str, cwd: Option<&
     command.arg("-b").arg("/dev");
     command.arg("-b").arg("/sys");
     command.arg("-b").arg("/dev/pts");
-    command.arg("-b").arg("/sdcard");
-    command.arg("-b").arg("/storage");
-    command.arg("-b").arg("/data/local/tmp:/data/local/tmp");
-    command.arg("-b").arg(bindSamePath(&internalRoot));
-    command.arg("-b").arg(bindSamePath(&runtimeRoot));
-    command.arg("-b").arg(bindSamePath(&workspaceRoot));
+    // Deliberately do not bind Android shared storage or host temporary directories.
+    // /sdcard and /storage remain empty guest mount points until an explicit,
+    // user-authorized SAF mount is supplied through the profile mount list.
+    command.arg("-b").arg(format!("{}:{}", runtimeRoot.display(), guestRuntimeRoot.display()));
+    command.arg("-b").arg(format!("{}:{}", workspaceRoot.display(), guestWorkspaceRoot.display()));
     for mount in mounts {
         command.arg("-b").arg(format!("{}:{}!", mount.source, mount.target));
     }
@@ -170,7 +169,12 @@ mod document_bridge_tests {
 }
 
 #[allow(non_snake_case)]
-fn androidProotWorkingDir(cwd: Option<&str>) -> HostResult<PathBuf> {
+fn androidProotWorkingDir(
+    cwd: Option<&str>,
+    internalRoot: &Path,
+    runtimeRoot: &Path,
+    workspaceRoot: &Path,
+) -> HostResult<PathBuf> {
     let Some(value) = cwd else {
         return Ok(PathBuf::from("/root"));
     };
@@ -185,13 +189,86 @@ fn androidProotWorkingDir(cwd: Option<&str>) -> HostResult<PathBuf> {
             "Android managed runtime cwd must be absolute: {trimmed}"
         )));
     }
-    Ok(PathBuf::from(trimmed))
+    let hostPath = Path::new(trimmed);
+    for (hostRoot, guestRoot) in [
+        (workspaceRoot, Path::new("/workspace")),
+        (runtimeRoot, Path::new("/run/gpt/runtime")),
+    ] {
+        if let Ok(relative) = hostPath.strip_prefix(hostRoot) {
+            return Ok(guestRoot.join(relative));
+        }
+    }
+    if hostPath.starts_with(internalRoot)
+        || ["/data", "/system", "/vendor", "/product", "/apex", "/storage", "/sdcard"]
+            .iter()
+            .any(|root| hostPath.starts_with(root))
+    {
+        return Err(HostError::new(
+            "Android host filesystem paths are not valid guest working directories",
+        ));
+    }
+    Ok(hostPath.to_path_buf())
 }
 
-#[allow(non_snake_case)]
-fn bindSamePath(path: &Path) -> String {
-    let value = path.to_string_lossy();
-    format!("{value}:{value}")
+#[cfg(test)]
+mod guest_path_tests {
+    use super::*;
+
+    /// App-private host roots are visible only through stable guest-native mount points.
+    #[test]
+    fn maps_private_runtime_and_workspace_roots_without_leaking_android_paths() {
+        let fixture = tempfile::tempdir().unwrap();
+        let internal = fixture.path().join("private");
+        let runtime = internal.join("runtime");
+        let workspace = internal.join("workspace");
+        std::fs::create_dir_all(&runtime).unwrap();
+        std::fs::create_dir_all(&workspace).unwrap();
+
+        let project = workspace.join("project");
+        let project_text = project.to_string_lossy().to_string();
+        assert_eq!(
+            androidProotWorkingDir(
+                Some(&project_text),
+                &internal,
+                &runtime,
+                &workspace,
+            ).unwrap(),
+            PathBuf::from("/workspace/project"),
+        );
+
+        let runtime_cache = runtime.join("cache");
+        let runtime_text = runtime_cache.to_string_lossy().to_string();
+        assert_eq!(
+            androidProotWorkingDir(
+                Some(&runtime_text),
+                &internal,
+                &runtime,
+                &workspace,
+            ).unwrap(),
+            PathBuf::from("/run/gpt/runtime/cache"),
+        );
+
+        let private_data = internal.join("secrets");
+        let private_text = private_data.to_string_lossy().to_string();
+        assert!(androidProotWorkingDir(
+            Some(&private_text),
+            &internal,
+            &runtime,
+            &workspace,
+        ).is_err());
+        for host_path in ["/data/local/tmp", "/system/bin", "/storage/emulated/0", "/sdcard"] {
+            assert!(androidProotWorkingDir(
+                Some(host_path),
+                &internal,
+                &runtime,
+                &workspace,
+            ).is_err());
+        }
+        assert_eq!(
+            androidProotWorkingDir(Some("/root"), &internal, &runtime, &workspace).unwrap(),
+            PathBuf::from("/root"),
+        );
+    }
 }
 
 #[allow(non_snake_case)]

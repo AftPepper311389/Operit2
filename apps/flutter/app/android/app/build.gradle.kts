@@ -136,8 +136,6 @@ fun selectedOperitRustTargets(targets: List<OperitRustTarget>): List<OperitRustT
 
 val operitRustTargets = listOf(
     OperitRustTarget("android-arm64", "arm64-v8a", "aarch64-linux-android", "AARCH64_LINUX_ANDROID", "aarch64"),
-    OperitRustTarget("android-x64", "x86_64", "x86_64-linux-android", "X86_64_LINUX_ANDROID", "x86_64"),
-    OperitRustTarget("android-arm", "armeabi-v7a", "armv7-linux-androideabi", "ARMV7_LINUX_ANDROIDEABI", "arm"),
 )
 val selectedOperitRustTargets = selectedOperitRustTargets(operitRustTargets)
 val operitRuntime = providers.gradleProperty("operitRuntime").getOrElse("app")
@@ -153,14 +151,12 @@ android {
     sourceSets.getByName("main").aidl.srcDir("../../../../../tools/apps/builtin/android-accessibility/contract/src/main/aidl")
     sourceSets.getByName("main").aidl.srcDir("../../../../../tools/apps/builtin/android-ui-server/contract/src/main/aidl")
 
-    signingConfigs {
-        create("release") {
-            // Debug builds do not require release credentials during project configuration.
-            storeFile = localProperties.getProperty("RELEASE_STORE_FILE")?.let { file(it) }
-            storePassword = localProperties.getProperty("RELEASE_STORE_PASSWORD")
-            keyAlias = localProperties.getProperty("RELEASE_KEY_ALIAS")
-            keyPassword = localProperties.getProperty("RELEASE_KEY_PASSWORD")
-        }
+    // Reuse Android Gradle Plugin's machine-local default debug keystore.
+    // This avoids embedding or committing any private signing material.
+    signingConfigs.getByName("debug").apply {
+        enableV1Signing = true
+        enableV2Signing = true
+        enableV3Signing = true
     }
 
     compileOptions {
@@ -174,7 +170,7 @@ android {
 
     defaultConfig {
         applicationId = if (operitExternalRuntime) "app.operit.module" else "app.operit"
-        manifestPlaceholders["operitAppLabel"] = if (operitExternalRuntime) "Operit2 (Module)" else "Operit2"
+        manifestPlaceholders["operitAppLabel"] = if (operitExternalRuntime) "GPT Linux Module" else "GPT"
         manifestPlaceholders["operitShortcuts"] = if (operitExternalRuntime) "@xml/module_shortcuts" else "@xml/shortcuts"
         manifestPlaceholders["operitAccessibilityPackage"] = "app.operit.accessibility"
         buildConfigField("String", "OPERIT_ACCESSIBILITY_PACKAGE", "\"app.operit.accessibility\"")
@@ -218,13 +214,15 @@ android {
         debug {
             if (!operitExternalRuntime) {
                 applicationIdSuffix = ".debug"
-                manifestPlaceholders["operitAppLabel"] = "Operit2 Debug"
+                manifestPlaceholders["operitAppLabel"] = "GPT DEV"
                 manifestPlaceholders["operitShortcuts"] = "@xml/debug_shortcuts"
             }
         }
 
         release {
-            signingConfig = signingConfigs.getByName("release")
+            // Temporary/test distribution: signed with this build machine's default Android debug certificate.
+            // Not suitable for Play Store publication or stable updates across build machines.
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles("proguard-rules.pro")
             if (operitExternalRuntime) {
                 proguardFiles(operitModuleAndroid.file("proguard-rules.pro"))

@@ -381,28 +381,12 @@ impl TerminalHost for AndroidTerminalHost {
 
     /// Registers user-supplied Linux root filesystems without modifying the bundled runtime.
     fn terminalProfileSupport(&self) -> HostResult<Vec<operit_host_api::TerminalProfileSupport>> {
-        let mut support: Vec<_> = [PROOT_TERMINAL, CHROOT_TERMINAL, ANDROID_SYSTEM_TERMINAL]
-            .into_iter().map(|terminal| operit_host_api::TerminalProfileSupport {
-                fields: if terminal == ANDROID_SYSTEM_TERMINAL {
-                    Vec::new()
-                } else {
-                    vec!["rootfs".into(), "mounts".into()]
-                },
-                terminal: terminal.into(),
-                terminalType: if terminal == ANDROID_SYSTEM_TERMINAL { "shell" } else { "bash" }.into(),
-                fieldChoices: None,
-            })
-            .collect();
-        if self.termuxLauncher.is_some() {
-            support.push(operit_host_api::TerminalProfileSupport {
-                terminal: TERMUX_TERMINAL.into(),
-                terminalType: "bash".into(),
-                fields: vec!["directoryMode".into()],
-                fieldChoices: Some(BTreeMap::from([
-                    ("directoryMode".into(), vec!["home".into(), "workspace".into()]),
-                ])),
-            });
-        }
+        let support = vec![operit_host_api::TerminalProfileSupport {
+            terminal: PROOT_TERMINAL.into(),
+            terminalType: "bash".into(),
+            fields: vec!["rootfs".into(), "mounts".into()],
+            fieldChoices: None,
+        }];
         Ok(support)
     }
 
@@ -412,18 +396,13 @@ impl TerminalHost for AndroidTerminalHost {
         profile: &operit_host_api::TerminalProfile,
     ) -> HostResult<Arc<dyn TerminalHost>> {
         requireAndroidTerminal(&profile.terminal, &profile.terminalType)?;
-        if profile.terminal == TERMUX_TERMINAL {
-            if self.termuxLauncher.is_none() {
-                return Err(HostError::new("Termux requires an Android app owner"));
-            }
-            match profile.options.get("directoryMode").map(String::as_str) {
-                Some("home" | "workspace") if profile.options.len() == 1 => {}
-                _ => return Err(HostError::new("Termux directory mode must be home or workspace")),
-            }
-        } else {
-            if profile.terminal != ANDROID_SYSTEM_TERMINAL { androidProfileRootfs(profile)?; }
-            androidProfileMounts(profile)?;
+        if profile.terminal != PROOT_TERMINAL || profile.terminalType != PRIMARY_TERMINAL_TYPE {
+            return Err(HostError::new(
+                "GPT Android supports only the unprivileged Arch Linux ARM64 PRoot terminal",
+            ));
         }
+        androidProfileRootfs(profile)?;
+        androidProfileMounts(profile)?;
         Ok(Arc::new(Self {
             state: Arc::default(),
             profile: Some(profile.clone()),
@@ -524,22 +503,13 @@ impl TerminalHost for AndroidTerminalHost {
             platform: PLATFORM.to_string(),
             terminal: PROOT_TERMINAL.to_string(),
             terminalType: PRIMARY_TERMINAL_TYPE.to_string(),
-            types: vec![
-                TerminalTypeInfo {
-                    terminal: PROOT_TERMINAL.to_string(),
-                    terminalType: PRIMARY_TERMINAL_TYPE.to_string(),
-                    available: true,
-                    description: "Android proot Linux bash terminal".to_string(),
-                    nameKey: Some("terminalBuiltinAndroidLinux".into()),
-                },
-                TerminalTypeInfo {
-                    terminal: ANDROID_SYSTEM_TERMINAL.to_string(),
-                    terminalType: "shell".to_string(),
-                    available: true,
-                    description: "Android system shell terminal".to_string(),
-                    nameKey: Some("terminalBuiltinAndroidSystem".into()),
-                },
-            ],
+            types: vec![TerminalTypeInfo {
+                terminal: PROOT_TERMINAL.to_string(),
+                terminalType: PRIMARY_TERMINAL_TYPE.to_string(),
+                available: true,
+                description: "Arch Linux ARM64 PRoot terminal".to_string(),
+                nameKey: Some("terminalBuiltinAndroidLinux".into()),
+            }],
         })
     }
 
@@ -1459,9 +1429,13 @@ fn androidProfileMounts(profile: &operit_host_api::TerminalProfile) -> HostResul
         return Ok(mounts);
     }
     let mut reserved = androidWorkspaceRoots()?;
-    reserved.extend(["/dev", "/proc", "/sys", "/storage", "/sdcard", "/data/local/tmp"].map(std::path::PathBuf::from));
+    reserved.extend([
+        "/dev", "/proc", "/sys", "/storage", "/sdcard", "/data",
+        "/system", "/vendor", "/product", "/apex", "/linkerconfig",
+        "/workspace", "/run/gpt/runtime",
+    ].map(std::path::PathBuf::from));
     if profile.terminal == CHROOT_TERMINAL {
-        reserved.extend(["/system", "/apex", "/linkerconfig", "/data/adb", "/run/operit"].map(std::path::PathBuf::from));
+        reserved.extend(["/data/adb", "/run/operit"].map(std::path::PathBuf::from));
     }
     for mount in &mounts {
         let source = Path::new(&mount.source);

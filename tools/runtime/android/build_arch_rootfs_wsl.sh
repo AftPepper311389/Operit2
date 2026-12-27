@@ -54,6 +54,14 @@ rm -rf "$root_dir"
 mkdir -p "$root_dir"
 bsdtar -xpf "$archive" -C "$root_dir"
 
+# The generic image may ship a systemd-resolved stub symlink; no resolver daemon
+# runs inside this offline rootfs provisioning chroot.
+rm -f "$root_dir/etc/resolv.conf"
+cat > "$root_dir/etc/resolv.conf" <<'EOF'
+nameserver 1.1.1.1
+nameserver 8.8.8.8
+EOF
+
 # Register AArch64 user-mode emulation for pacman and package install scripts.
 update-binfmts --enable qemu-aarch64 || true
 if [[ ! -x /usr/bin/qemu-aarch64-static ]]; then

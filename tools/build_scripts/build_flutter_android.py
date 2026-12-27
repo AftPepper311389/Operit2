@@ -212,6 +212,48 @@ def verify_android_native_abis(apk_path: Path) -> None:
         )
 
 
+# Re-signs CI/test builds explicitly so all required APK signature schemes are present.
+def sign_android_debug_apk(apk_path: Path) -> None:
+    sdk = read_properties(ANDROID_LOCAL_PROPERTIES).get("sdk.dir")
+    if not sdk:
+        raise RuntimeError("Android SDK path is required to sign the CI APK")
+    tool = "apksigner.bat" if os.name == "nt" else "apksigner"
+    signers = sorted(
+        Path(sdk).glob(f"build-tools/*/{tool}"),
+        key=lambda path: tuple(map(int, re.findall(r"\\d+", path.parent.name))),
+    )
+    if not signers:
+        raise RuntimeError(f"Android SDK Build Tools with {tool} not found in {sdk}")
+
+    keystore = Path.home() / ".android" / "debug.keystore"
+    if not keystore.is_file():
+        raise RuntimeError(f"CI debug keystore not found: {keystore}")
+
+    with TemporaryDirectory(prefix="operit-apk-resign-") as directory:
+        signed_apk = Path(directory) / apk_path.name
+        result = subprocess.run(
+            [
+                str(signers[-1]), "sign",
+                "--ks", str(keystore),
+                "--ks-key-alias", "androiddebugkey",
+                "--ks-pass", "pass:android",
+                "--key-pass", "pass:android",
+                "--v1-signing-enabled", "true",
+                "--v2-signing-enabled", "true",
+                "--v3-signing-enabled", "true",
+                "--out", str(signed_apk),
+                str(apk_path),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode:
+            raise RuntimeError(f"Failed to apply v1/v2/v3 CI APK signatures: {result.stderr.strip()}")
+        if not signed_apk.is_file() or signed_apk.stat().st_size == 0:
+            raise RuntimeError("apksigner did not produce a signed APK")
+        signed_apk.replace(apk_path)
+
+
 # Verifies all three requested Android APK signature schemes.
 def verify_android_signature_schemes(apk_path: Path) -> None:
     sdk = read_properties(ANDROID_LOCAL_PROPERTIES).get("sdk.dir")
@@ -289,6 +331,8 @@ def main() -> int:
 
     apk_dir = FLUTTER_APP_DIR / "build" / "app" / "outputs" / "flutter-apk"
     apk_path = apk_dir / "app-arm64-v8a-release.apk"
+    if args.skip_signing:
+        sign_android_debug_apk(apk_path)
     verify_android_runtime_assets(apk_path, "arm64-v8a")
     verify_android_native_abis(apk_path)
     verify_apk(apk_path)

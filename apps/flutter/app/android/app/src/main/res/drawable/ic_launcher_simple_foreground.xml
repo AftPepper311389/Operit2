@@ -30,10 +30,8 @@
             android:strokeLineCap="round"
             android:strokeLineJoin="round"
             android:pathData="M76,35 L97,35 M86.5,35 L86.5,74" />
-        <circle
+        <path
             android:fillColor="#55D6FF"
-            android:cx="86.5"
-            android:cy="83"
-            android:radius="3.5" />
+            android:pathData="M90,83 A3.5,3.5 0 1,1 83,83 A3.5,3.5 0 1,1 90,83" />
     </group>
 </vector>

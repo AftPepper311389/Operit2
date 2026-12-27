@@ -10,7 +10,7 @@ Docker is not used.
 - talloc 2.4.3
 - Bash 5.2.37
 - Android NDK r29-beta4
-- Alpine 3.23.8 minirootfs shared with the other product runtimes
+- Arch Linux ARM generic AArch64 rootfs (`ArchLinuxARM-aarch64-latest.tar.gz`), verified with the Arch Linux ARM signing key\n- AArch64 Node.js 24 LTS (`nodejs-lts-krypton`), npm, Corepack, and pnpm 12.23.0
 
 The Operit PRoot changes are stored in:
 
@@ -52,14 +52,28 @@ regenerate them with a different package mirror or toolchain and commit the
 result as part of an unrelated runtime change.
 ## One-Shot Build
 
-Run from Windows PowerShell:
+The rootfs builder runs on an AArch64 host or on x86_64 Linux with
+`qemu-user-static` and `binfmt_misc` enabled. It also needs `bsdtar`,
+`gpg`, `curl`, `pacman`-compatible guest provisioning through QEMU, and
+root privileges for the temporary `/dev`, `/proc`, and `/sys` bind mounts.
+
+On Fedora WSL, install the host tools first:
+
+```bash
+sudo dnf install -y qemu-user-static binfmt-support libarchive gnupg2 curl tar gzip
+```
+
+Then run the native and rootfs builders:
 
 ```powershell
 .\tools\runtime\android\fetch_sources.ps1
 wsl -d FedoraLinux-43 -- bash -lc 'cd /mnt/d/Code/prog/assistance2 && ./tools/runtime/android/fetch_ndk_wsl.sh'
 wsl -d FedoraLinux-43 -- bash -lc 'cd /mnt/d/Code/prog/assistance2 && ANDROID_NDK_HOME="$HOME/.cache/operit-android-runtime/android-ndk-r29-beta4" ./tools/runtime/android/build_android_tools_wsl.sh'
-wsl -d FedoraLinux-43 -- bash -lc 'cd /mnt/d/Code/prog/assistance2 && ./tools/runtime/android/build_alpine_rootfs_wsl.sh'
+wsl -d FedoraLinux-43 -- bash -lc 'cd /mnt/d/Code/prog/assistance2 && sudo ./tools/runtime/android/build_arch_rootfs_wsl.sh'
 ```
+
+GitHub Actions provisions the same host tools on `ubuntu-24.04` and runs the
+same Arch rootfs builder before packaging the APK.
 
 ## PRoot-Only Build
 

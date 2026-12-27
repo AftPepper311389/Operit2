@@ -2,6 +2,9 @@ name: Android Flutter Build
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - gpt-arm64-no-root
 
 permissions:
   contents: read
@@ -31,7 +34,11 @@ jobs:
             diffutils \
             flex \
             gawk \
+            gnupg \
             gzip \
+            libarchive-tools \
+            binfmt-support \
+            qemu-user-static \
             patch \
             pkg-config \
             tar \
@@ -49,7 +56,7 @@ jobs:
         run: |
           export ANDROID_NDK_HOME="$HOME/.cache/operit-android-runtime/android-ndk-r29-beta4"
           bash tools/runtime/android/build_android_tools_wsl.sh
-          bash tools/runtime/android/build_alpine_rootfs_wsl.sh
+          sudo bash tools/runtime/android/build_arch_rootfs_wsl.sh
 
       - name: Upload Android terminal runtime
         uses: actions/upload-artifact@v4
@@ -133,34 +140,11 @@ jobs:
             throw "Android bindgen libclang was not prepared at $libclang"
           }
 
-      - name: Restore Android signing material
+      - name: Use the runner's default Android debug signing identity
         shell: pwsh
-        env:
-          ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
-          ANDROID_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
-          ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
-          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
         run: |
-          $required = @(
-            "ANDROID_RELEASE_KEYSTORE_BASE64",
-            "ANDROID_RELEASE_STORE_PASSWORD",
-            "ANDROID_RELEASE_KEY_ALIAS",
-            "ANDROID_RELEASE_KEY_PASSWORD"
-          )
-          $missing = $required | Where-Object { [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($_)) }
-          if ($missing.Count -gt 0) {
-            throw "Missing required GitHub Actions secrets: $($missing -join ', ')"
-          }
-          $secretsDir = "tools/release/secrets"
-          New-Item -ItemType Directory -Force -Path $secretsDir | Out-Null
-          $keystore = Join-Path $secretsDir "operit2-release.keystore"
-          [System.IO.File]::WriteAllBytes($keystore, [System.Convert]::FromBase64String($env:ANDROID_RELEASE_KEYSTORE_BASE64))
-          @"
-          RELEASE_STORE_FILE=operit2-release.keystore
-          RELEASE_STORE_PASSWORD=$env:ANDROID_RELEASE_STORE_PASSWORD
-          RELEASE_KEY_ALIAS=$env:ANDROID_RELEASE_KEY_ALIAS
-          RELEASE_KEY_PASSWORD=$env:ANDROID_RELEASE_KEY_PASSWORD
-          "@ | Set-Content -Path (Join-Path $secretsDir "android-signing.properties") -Encoding utf8
+          # Release Gradle variant is configured to use the local default debug certificate.
+          # No release keystore or signing secret is required for this private test APK.
 
       - name: Cache source-built Android V8
         uses: actions/cache@v4
@@ -177,10 +161,6 @@ jobs:
           }
           python tools/build_scripts/build_flutter_android.py --build-name $version[0].Groups[1].Value --build-number $version[0].Groups[2].Value --enforce-lockfile
 
-      - name: Build and package Android module
-        shell: pwsh
-        run: python tools/build_scripts/build_android_module_release.py --enforce-lockfile
-
       - name: Upload Android artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -189,11 +169,3 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload Android module artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: operit2-android-module-${{ github.sha }}
-          path: tools/release/dist/operit2-module-android-arm64-v8a-*.zip
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14

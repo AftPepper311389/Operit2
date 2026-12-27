@@ -177,16 +177,78 @@ jobs:
           keytool -list -keystore $keystore -storepass android -alias androiddebugkey
           if ($LASTEXITCODE -ne 0) { throw "Android debug signing keystore validation failed" }
 
-      - name: Install and validate Ninja for Android native builds
+      - name: Install and validate Android native build tools
         shell: pwsh
         run: |
           choco install ninja --no-progress -y
+
+          $sdkRoot = $env:ANDROID_SDK_ROOT
+          if ([string]::IsNullOrWhiteSpace($sdkRoot)) {
+            $sdkRoot = $env:ANDROID_HOME
+          }
+          if ([string]::IsNullOrWhiteSpace($sdkRoot)) {
+            $sdkRoot = "C:\Android\android-sdk"
+          }
+          if (-not (Test-Path -LiteralPath $sdkRoot)) {
+            throw "Android SDK directory does not exist: $sdkRoot"
+          }
+
+          $cmakeCandidates = Get-ChildItem -LiteralPath (Join-Path $sdkRoot "cmake") -Directory -ErrorAction Stop |
+            Sort-Object { [version]($_.Name -replace '-.*
+      - name: Build and package Android app
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path apps/flutter/app/pubspec.yaml -Pattern '^version:\s*(\d+\.\d+\.\d+)\+(\d+)\s*$').Matches
+          if ($version.Count -ne 1) {
+            throw "apps/flutter/app/pubspec.yaml must contain exactly one release version line"
+          }
+          python tools/build_scripts/build_flutter_android.py --build-name $version[0].Groups[1].Value --build-number $version[0].Groups[2].Value --enforce-lockfile --skip-signing
+
+      - name: Upload Android artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: operit2-android-${{ github.sha }}
+          path: tools/release/dist/operit2-app-android-arm64-v8a-*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+,'') } -Descending
+          $cmake = $null
+          foreach ($candidate in $cmakeCandidates) {
+            $candidateExe = Join-Path $candidate.FullName "bin/cmake.exe"
+            if (Test-Path -LiteralPath $candidateExe) {
+              $cmake = (Resolve-Path -LiteralPath $candidateExe).Path
+              break
+            }
+          }
+          if (-not $cmake) {
+            throw "No usable Android SDK CMake executable found under $sdkRoot\cmake"
+          }
+          & $cmake --version
+          if ($LASTEXITCODE -ne 0) {
+            throw "Android SDK CMake executable failed validation: $cmake"
+          }
+
+          $ndkRoot = Join-Path $sdkRoot "ndk/28.2.13676358"
+          $toolchain = Join-Path $ndkRoot "build/cmake/android.toolchain.cmake"
+          $clang = Join-Path $ndkRoot "toolchains/llvm/prebuilt/windows-x86_64/bin/clang.exe"
+          if (-not (Test-Path -LiteralPath $toolchain)) {
+            throw "Android NDK CMake toolchain is missing: $toolchain"
+          }
+          if (-not (Test-Path -LiteralPath $clang)) {
+            throw "Android NDK ARM64 clang executable is missing: $clang"
+          }
+
           $ninja = (Get-Command ninja.exe -ErrorAction Stop).Source
           & $ninja --version
           if ($LASTEXITCODE -ne 0) {
-            throw "Ninja executable validation failed"
+            throw "Ninja executable validation failed: $ninja"
           }
+
+          "CMAKE=$cmake" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "CMAKE_MAKE_PROGRAM=$ninja" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "ANDROID_NDK_HOME=$ndkRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Split-Path -Parent $cmake | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           Split-Path -Parent $ninja | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - name: Build and package Android app

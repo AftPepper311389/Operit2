@@ -216,6 +216,67 @@ fn bindSamePath(path: &Path) -> String {
     format!("{value}:{value}")
 }
 
+#[cfg(test)]
+mod guest_path_tests {
+    use super::*;
+
+    /// App-private host roots are visible only through stable guest-native mount points.
+    #[test]
+    fn maps_private_runtime_and_workspace_roots_without_leaking_android_paths() {
+        let fixture = tempfile::tempdir().unwrap();
+        let internal = fixture.path().join("private");
+        let runtime = internal.join("runtime");
+        let workspace = internal.join("workspace");
+        std::fs::create_dir_all(&runtime).unwrap();
+        std::fs::create_dir_all(&workspace).unwrap();
+
+        let project = workspace.join("project");
+        let project_text = project.to_string_lossy().to_string();
+        assert_eq!(
+            androidProotWorkingDir(
+                Some(&project_text),
+                &internal,
+                &runtime,
+                &workspace,
+            ).unwrap(),
+            PathBuf::from("/workspace/project"),
+        );
+
+        let runtime_cache = runtime.join("cache");
+        let runtime_text = runtime_cache.to_string_lossy().to_string();
+        assert_eq!(
+            androidProotWorkingDir(
+                Some(&runtime_text),
+                &internal,
+                &runtime,
+                &workspace,
+            ).unwrap(),
+            PathBuf::from("/run/gpt/runtime/cache"),
+        );
+
+        let private_data = internal.join("secrets");
+        let private_text = private_data.to_string_lossy().to_string();
+        assert!(androidProotWorkingDir(
+            Some(&private_text),
+            &internal,
+            &runtime,
+            &workspace,
+        ).is_err());
+        for host_path in ["/data/local/tmp", "/system/bin", "/storage/emulated/0", "/sdcard"] {
+            assert!(androidProotWorkingDir(
+                Some(host_path),
+                &internal,
+                &runtime,
+                &workspace,
+            ).is_err());
+        }
+        assert_eq!(
+            androidProotWorkingDir(Some("/root"), &internal, &runtime, &workspace).unwrap(),
+            PathBuf::from("/root"),
+        );
+    }
+}
+
 #[allow(non_snake_case)]
 fn ensureRootfsAbsolutePath(rootfsDir: &Path, absolutePath: &Path) -> HostResult<()> {
     let value = absolutePath.to_string_lossy();

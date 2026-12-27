@@ -22,6 +22,7 @@ A no-root APK cannot replace the Android boot kernel. The Arch guest shares the 
 - [x] Create isolated development branch `gpt-arm64-no-root`.
 - [x] Change Android launcher label to GPT (debug label: GPT DEV).
 - [x] Restrict Gradle's supported Android Rust/NDK target list to `arm64-v8a`.
+- [x] Enable APK signing schemes v1, v2, and v3 in the Release signing configuration.
 - [ ] Replace Android Alpine bootstrap artifact with a reproducible Arch Linux ARM AArch64 bootstrap.
 - [ ] Audit PRoot launch arguments and remove all implicit Android filesystem binds.
 - [ ] Implement explicit opt-in SAF mount for `/sdcard`; default disabled.
@@ -29,7 +30,7 @@ A no-root APK cannot replace the Android boot kernel. The Arch guest shares the 
 - [ ] Audit and remove all automatic app-update checks/download/install paths.
 - [ ] Implement GPT branding assets and configurable PNG/video/GIF background, blur, opacity, color, and rounded UI settings.
 - [ ] Add truthful host-kernel display and tests.
-- [ ] Build, install, and test signed `arm64-v8a` release APK.
+- [ ] Supply/configure a release keystore and build, install, and test the signed `arm64-v8a` release APK.
 
 ## Build target
 
@@ -38,3 +39,7 @@ Use Flutter's Android build with only `--target-platform android-arm64`. The rel
 ## Important implementation note
 
 PRoot is a userspace compatibility mechanism for running a separate root filesystem without Android root privileges; it is not a replacement Linux kernel or a virtual machine. The host kernel remains authoritative. The project must not describe PRoot as booting an independent kernel.
+
+## APK signing configuration
+
+The Android Release signing config explicitly enables APK Signature Scheme v1, v2, and v3. The keystore path, store password, key alias, and key password are read from the local Android `local.properties` keys `RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, and `RELEASE_KEY_PASSWORD`. Do not commit the keystore or credentials to Git. Enabling the schemes does not create a signing identity; a valid keystore must be provided at build time.

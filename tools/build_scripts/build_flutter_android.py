@@ -229,7 +229,8 @@ def sign_android_debug_apk(apk_path: Path) -> None:
     if not keystore.is_file():
         raise RuntimeError(f"CI debug keystore not found: {keystore}")
 
-    with TemporaryDirectory(prefix="operit-apk-resign-") as directory:
+    # Keep the temporary output beside the original APK so replacement stays on one volume (Windows CI).
+    with TemporaryDirectory(prefix="operit-apk-resign-", dir=apk_path.parent) as directory:
         signed_apk = Path(directory) / apk_path.name
         result = subprocess.run(
             [

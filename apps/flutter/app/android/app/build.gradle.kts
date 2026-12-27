@@ -153,7 +153,11 @@ android {
 
     signingConfigs {
         create("release") {
-            // Debug builds do not require release credentials during project configuration.
+            // Use the standard Android APK signature schemes requested for GPT releases.
+            // A release keystore is still required to produce a distributable signed APK.
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
             storeFile = localProperties.getProperty("RELEASE_STORE_FILE")?.let { file(it) }
             storePassword = localProperties.getProperty("RELEASE_STORE_PASSWORD")
             keyAlias = localProperties.getProperty("RELEASE_KEY_ALIAS")

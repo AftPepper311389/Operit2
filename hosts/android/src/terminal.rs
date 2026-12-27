@@ -381,28 +381,12 @@ impl TerminalHost for AndroidTerminalHost {
 
     /// Registers user-supplied Linux root filesystems without modifying the bundled runtime.
     fn terminalProfileSupport(&self) -> HostResult<Vec<operit_host_api::TerminalProfileSupport>> {
-        let mut support: Vec<_> = [PROOT_TERMINAL, CHROOT_TERMINAL, ANDROID_SYSTEM_TERMINAL]
-            .into_iter().map(|terminal| operit_host_api::TerminalProfileSupport {
-                fields: if terminal == ANDROID_SYSTEM_TERMINAL {
-                    Vec::new()
-                } else {
-                    vec!["rootfs".into(), "mounts".into()]
-                },
-                terminal: terminal.into(),
-                terminalType: if terminal == ANDROID_SYSTEM_TERMINAL { "shell" } else { "bash" }.into(),
-                fieldChoices: None,
-            })
-            .collect();
-        if self.termuxLauncher.is_some() {
-            support.push(operit_host_api::TerminalProfileSupport {
-                terminal: TERMUX_TERMINAL.into(),
-                terminalType: "bash".into(),
-                fields: vec!["directoryMode".into()],
-                fieldChoices: Some(BTreeMap::from([
-                    ("directoryMode".into(), vec!["home".into(), "workspace".into()]),
-                ])),
-            });
-        }
+        let support = vec![operit_host_api::TerminalProfileSupport {
+            terminal: PROOT_TERMINAL.into(),
+            terminalType: "bash".into(),
+            fields: vec!["rootfs".into(), "mounts".into()],
+            fieldChoices: None,
+        }];
         Ok(support)
     }
 
@@ -524,22 +508,13 @@ impl TerminalHost for AndroidTerminalHost {
             platform: PLATFORM.to_string(),
             terminal: PROOT_TERMINAL.to_string(),
             terminalType: PRIMARY_TERMINAL_TYPE.to_string(),
-            types: vec![
-                TerminalTypeInfo {
-                    terminal: PROOT_TERMINAL.to_string(),
-                    terminalType: PRIMARY_TERMINAL_TYPE.to_string(),
-                    available: true,
-                    description: "Android proot Linux bash terminal".to_string(),
-                    nameKey: Some("terminalBuiltinAndroidLinux".into()),
-                },
-                TerminalTypeInfo {
-                    terminal: ANDROID_SYSTEM_TERMINAL.to_string(),
-                    terminalType: "shell".to_string(),
-                    available: true,
-                    description: "Android system shell terminal".to_string(),
-                    nameKey: Some("terminalBuiltinAndroidSystem".into()),
-                },
-            ],
+            types: vec![TerminalTypeInfo {
+                terminal: PROOT_TERMINAL.to_string(),
+                terminalType: PRIMARY_TERMINAL_TYPE.to_string(),
+                available: true,
+                description: "Arch Linux ARM64 PRoot terminal".to_string(),
+                nameKey: Some("terminalBuiltinAndroidLinux".into()),
+            }],
         })
     }
 

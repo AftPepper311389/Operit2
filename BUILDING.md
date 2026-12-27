@@ -676,8 +676,10 @@ provide implicitly:
    ```
 
 4. **Android runtime (rootfs) artifacts**. `liboperit_busybox.so`, `liboperit_proot.so`,
-   and `rootfs.tar.gz.bin` are produced on CI by `tools/runtime/android/build_alpine_rootfs_wsl.sh`
-   and require WSL. Without them the Gradle check
+   and `rootfs.tar.gz.bin` are produced by the Android runtime workflow. The
+   rootfs is Arch Linux ARM AArch64 and is built by
+   `tools/runtime/android/build_arch_rootfs_wsl.sh` using QEMU/binfmt on the
+   Linux runner. Without these generated assets the Gradle check
    (`requiredOperitAndroidRuntimeLibraries`) fails.
 
 5. **bindgen libclang**. The Rust bridge build runs bindgen for

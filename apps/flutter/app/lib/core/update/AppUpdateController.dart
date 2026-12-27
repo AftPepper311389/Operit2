@@ -4,7 +4,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../l10n/AppLocalization.dart';
-import '../application/OperitBuildIdentity.dart';
 import '../logging/ClientLogger.dart';
 import 'AppUpdateModels.dart';
 import 'AppUpdateBasePicker.dart';
@@ -25,7 +24,7 @@ class AppUpdateController extends ChangeNotifier {
 
   static final instance = AppUpdateController(
     backend: CoreAppUpdateBackend(),
-    enabled: !operitDebugVariant,
+    enabled: false,
   );
   final bool enabled;
   final AppUpdateBackend _backend;
@@ -58,7 +57,7 @@ class AppUpdateController extends ChangeNotifier {
   bool get visible => release != null;
 
   /// Loads manual choices from the same catalog used by Core's speed test.
-  Future<List<String>> downloadSources() => _backend.downloadSources();
+  Future<List<String>> downloadSources() async => enabled ? _backend.downloadSources() : const <String>[];
 
   /// Waits for cancellation to release Core ownership before changing download routes.
   Future<void> _stopTransfer() async {
@@ -88,6 +87,7 @@ class AppUpdateController extends ChangeNotifier {
 
   /// Restarts an active download on exactly the user's selected source.
   Future<void> changeDownloadSource(String? source) async {
+    if (!enabled) return;
     if (changingDownloadOptions || source == downloadSource) return;
     changingDownloadOptions = true;
     final resume = busy;
@@ -105,6 +105,7 @@ class AppUpdateController extends ChangeNotifier {
 
   /// Stops the in-app transfer before handing the exact full installer to a browser.
   Future<Uri> prepareBrowserDownload() async {
+    if (!enabled) throw StateError('Application self-updates are disabled in GPT');
     if (changingDownloadOptions) {
       throw StateError('Download options are changing');
     }
@@ -212,6 +213,7 @@ class AppUpdateController extends ChangeNotifier {
 
   /// Runs the automatic update check once for this application process.
   Future<void> checkAtStartup() async {
+    if (!enabled) return;
     if (_startupCheckAttempted) return;
     _startupCheckAttempted = true;
     await check();
@@ -265,6 +267,7 @@ class AppUpdateController extends ChangeNotifier {
 
   /// Prepares one target quietly, without prompting for originals or invoking installation.
   Future<void> _prefetch() async {
+    if (!enabled) return;
     final selected = release;
     if (_disposed ||
         _network == AppUpdateNetwork.offline ||
@@ -320,6 +323,7 @@ class AppUpdateController extends ChangeNotifier {
 
   /// Calculates availability after the update dialog becomes visible.
   Future<void> start() async {
+    if (!enabled) return;
     final selected = release;
     if (selected == null ||
         busy ||
@@ -363,6 +367,7 @@ class AppUpdateController extends ChangeNotifier {
 
   /// Verifies a picker copy before any incremental transfer and lets users retry rejected files.
   Future<void> selectBase() async {
+    if (!enabled) return;
     if (phase != AppUpdatePhase.awaitingBase) return;
     phase = AppUpdatePhase.validatingBase;
     error = null;
@@ -416,6 +421,7 @@ class AppUpdateController extends ChangeNotifier {
 
   /// Applies the no-original choice to the same Core plan.
   Future<void> withoutBase() async {
+    if (!enabled) return;
     if (phase != AppUpdatePhase.awaitingBase) return;
     phase = AppUpdatePhase.planning;
     error = null;
@@ -485,6 +491,7 @@ class AppUpdateController extends ChangeNotifier {
 
   /// Installs only after an explicit confirmation, including the native restart handoff.
   Future<void> confirmInstall() async {
+    if (!enabled) return;
     if (packageReceipt == null || busy) return;
     phase = AppUpdatePhase.preparing;
     error = null;
@@ -533,6 +540,7 @@ class AppUpdateController extends ChangeNotifier {
 
   /// Cancels active download or reconstruction through the same Core token.
   Future<void> cancelDownload() async {
+    if (!enabled) return;
     if (phase != AppUpdatePhase.selectingSource &&
         phase != AppUpdatePhase.downloading &&
         phase != AppUpdatePhase.reconstructing) {
@@ -557,6 +565,7 @@ class AppUpdateController extends ChangeNotifier {
   }
 
   Future<void> restartToInstall() async {
+    if (!enabled) return;
     if (!restartRequired || packageReceipt == null || busy) return;
     phase = AppUpdatePhase.installing;
     error = null;

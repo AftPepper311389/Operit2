@@ -65,6 +65,7 @@ if ! grep -q '^\[options\]$' "$root_dir/etc/pacman.conf"; then
     exit 1
 fi
 sed -i '/^\[options\]$/a DisableSandboxFilesystem' "$root_dir/etc/pacman.conf"
+sed -i '/^\[options\]$/a DisableSandboxSyscalls' "$root_dir/etc/pacman.conf"
 
 # The generic image may ship a systemd-resolved stub symlink; no resolver daemon
 # runs inside this offline rootfs provisioning chroot.

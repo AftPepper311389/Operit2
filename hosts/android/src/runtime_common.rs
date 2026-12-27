@@ -210,12 +210,6 @@ fn androidProotWorkingDir(
     Ok(hostPath.to_path_buf())
 }
 
-#[allow(non_snake_case)]
-fn bindSamePath(path: &Path) -> String {
-    let value = path.to_string_lossy();
-    format!("{value}:{value}")
-}
-
 #[cfg(test)]
 mod guest_path_tests {
     use super::*;

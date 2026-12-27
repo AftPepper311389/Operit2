@@ -112,6 +112,12 @@ for name in dev proc sys; do
     mounted+=("$root_dir/$name")
 done
 
+# Pacman checks free space on its cache directory before committing a transaction.
+# The generic Arch Linux ARM bootstrap image may omit this empty directory; create
+# it explicitly so pacman can resolve its containing filesystem inside chroot.
+mkdir -p "$root_dir/var/cache/pacman/pkg"
+chmod 0755 "$root_dir/var/cache/pacman/pkg"
+
 # Initialize the Arch Linux ARM keyring and install the Node 24 LTS toolchain.
 chroot "$root_dir" /usr/bin/pacman-key --init
 chroot "$root_dir" /usr/bin/pacman-key --populate archlinuxarm

@@ -41,7 +41,42 @@ $items = @(
 foreach ($item in $items) {
     $archivePath = Join-Path $downloadsDir $item.Archive
     Write-Host "Downloading $($item.Name)"
-    Invoke-WebRequest -Uri $item.Url -OutFile $archivePath
+    $downloadUrls = @($item.Url)
+    if ($item.Name -eq "bash-5.2.37") {
+        $downloadUrls += @(
+            "https://mirrors.kernel.org/gnu/bash/bash-5.2.37.tar.gz",
+            "https://ftpmirror.gnu.org/bash/bash-5.2.37.tar.gz"
+        )
+    }
+
+    $downloaded = $false
+    foreach ($downloadUrl in $downloadUrls) {
+        for ($attempt = 1; $attempt -le 3; $attempt++) {
+            try {
+                Write-Host "Trying $downloadUrl (attempt $attempt/3)"
+                if (Test-Path -LiteralPath $archivePath) {
+                    Remove-Item -LiteralPath $archivePath -Force
+                }
+                Invoke-WebRequest -Uri $downloadUrl -OutFile $archivePath -TimeoutSec 120
+                if ((Test-Path -LiteralPath $archivePath) -and (Get-Item -LiteralPath $archivePath).Length -gt 0) {
+                    $downloaded = $true
+                    break
+                }
+                throw "Download produced an empty or missing archive"
+            }
+            catch {
+                Write-Warning "Download attempt failed: $($_.Exception.Message)"
+                if (Test-Path -LiteralPath $archivePath) {
+                    Remove-Item -LiteralPath $archivePath -Force
+                }
+                if ($attempt -lt 3) { Start-Sleep -Seconds (5 * $attempt) }
+            }
+        }
+        if ($downloaded) { break }
+    }
+    if (-not $downloaded) {
+        throw "Unable to download $($item.Name) from any configured source"
+    }
 
     $actualSha256 = (Get-FileHash -Algorithm SHA256 -Path $archivePath).Hash.ToUpperInvariant()
     if ($actualSha256 -ne $item.Sha256) {

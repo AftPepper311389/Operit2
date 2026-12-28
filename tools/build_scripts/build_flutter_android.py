@@ -220,7 +220,7 @@ def sign_android_debug_apk(apk_path: Path) -> None:
     tool = "apksigner.bat" if os.name == "nt" else "apksigner"
     signers = sorted(
         Path(sdk).glob(f"build-tools/*/{tool}"),
-        key=lambda path: tuple(map(int, re.findall(r"\\d+", path.parent.name))),
+        key=lambda path: tuple(map(int, re.findall(r"\d+", path.parent.name))),
     )
     if not signers:
         raise RuntimeError(f"Android SDK Build Tools with {tool} not found in {sdk}")
